@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#3b82f6"/>
+      <stop offset="100%" style="stop-color:#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="url(#bg)"/>
+  <!-- Tab icon -->
+  <rect x="32" y="28" width="64" height="52" rx="8" fill="white" opacity="0.95"/>
+  <rect x="32" y="28" width="64" height="16" rx="8" fill="white" opacity="0.95"/>
+  <rect x="32" y="36" width="64" height="8" fill="#3b82f6" opacity="0.6"/>
+  <!-- Sparkle for AI -->
+  <circle cx="92" cy="24" r="12" fill="#fbbf24"/>
+  <path d="M92 16v4M92 28v4M84 20l3 2.5M100 25.5l-3-2.5M84 28l3-2.5M100 20.5l-3 2.5" stroke="white" stroke-width="2" stroke-linecap="round"/>
+</svg>

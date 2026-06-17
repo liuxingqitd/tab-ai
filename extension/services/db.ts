@@ -1,8 +1,9 @@
 import Dexie, { type Table } from 'dexie';
-import type { SiteRecord } from '../types';
+import type { SiteRecord, TabHistoryEntry } from '../types';
 
 export class TabAIDatabase extends Dexie {
   sites!: Table<SiteRecord, number>;
+  tabHistory!: Table<TabHistoryEntry, number>;
 
   constructor() {
     super('TabAIv2');
@@ -11,6 +12,10 @@ export class TabAIDatabase extends Dexie {
     });
     this.version(2).stores({
       sites: '++id, &domain, category, lastVisitTime, visitCount',
+    });
+    this.version(3).stores({
+      sites: '++id, &domain, category, lastVisitTime, visitCount',
+      tabHistory: '++id, &url, accessTime, domain',
     });
   }
 }
@@ -149,4 +154,62 @@ export async function getCategoryCounts(): Promise<Record<string, number>> {
     counts[cat] = (counts[cat] || 0) + 1;
   }
   return counts;
+}
+
+// ---- tabHistory operations ----
+
+const MAX_TAB_HISTORY = 500;
+
+export async function recordTabVisit(
+  entry: { url: string; title: string; domain: string; favIconUrl?: string },
+): Promise<void> {
+  try {
+    const existing = await db.tabHistory.where('url').equals(entry.url).first();
+    if (existing) {
+      await db.tabHistory.update(existing.id!, {
+        title: entry.title || existing.title,
+        favIconUrl: entry.favIconUrl || existing.favIconUrl,
+        accessTime: Date.now(),
+      });
+    } else {
+      await db.tabHistory.add({
+        url: entry.url,
+        title: entry.title,
+        domain: entry.domain,
+        favIconUrl: entry.favIconUrl,
+        accessTime: Date.now(),
+      });
+      // Trim oldest entries if over limit
+      const count = await db.tabHistory.count();
+      if (count > MAX_TAB_HISTORY) {
+        const oldest = await db.tabHistory.orderBy('accessTime').limit(count - MAX_TAB_HISTORY).toArray();
+        await db.tabHistory.bulkDelete(oldest.map(e => e.id!));
+      }
+    }
+  } catch {
+    // silently ignore
+  }
+}
+
+export async function getRecentTabs(limit = 100): Promise<TabHistoryEntry[]> {
+  return db.tabHistory.orderBy('accessTime').reverse().limit(limit).toArray();
+}
+
+const TAB_HISTORY_BACKUP_KEY = 'tab_history_backup';
+
+export async function backupTabHistoryToStorage(): Promise<void> {
+  const data = await db.tabHistory.toArray();
+  await chrome.storage.local.set({ [TAB_HISTORY_BACKUP_KEY]: data });
+}
+
+export async function restoreTabHistoryFromStorage(): Promise<number> {
+  const result = await chrome.storage.local.get(TAB_HISTORY_BACKUP_KEY);
+  const data = result[TAB_HISTORY_BACKUP_KEY] as TabHistoryEntry[] | undefined;
+  if (!data || data.length === 0) return 0;
+
+  const existingCount = await db.tabHistory.count();
+  if (existingCount > 0) return 0;
+
+  await db.tabHistory.bulkAdd(data.map(e => ({ ...e, id: undefined })));
+  return data.length;
 }

@@ -1,4 +1,5 @@
-import { upsertSite, restoreFromStorage, backupToStorage, exportAllData, importAllData } from '../../services/db';
+import { upsertSite, restoreFromStorage, backupToStorage, exportAllData, importAllData, recordTabVisit, restoreTabHistoryFromStorage, backupTabHistoryToStorage } from '../../services/db';
+import { importBookmarks } from '../../services/bookmarkImporter';
 import { loadCacheFromStorage, saveCacheToStorage, classifyUncategorizedSites } from '../../services/aiClassifier';
 import { oneClickClean } from '../../services/oneClickCleaner';
 import { extractDomain } from '../../utils/domain';
@@ -15,12 +16,15 @@ export default defineBackground(() => {
   initPromise = (async () => {
     const restored = await restoreFromStorage();
     if (restored > 0) console.log(`[TabAI] 已从备份恢复 ${restored} 条记录`);
+    const thRestored = await restoreTabHistoryFromStorage();
+    if (thRestored > 0) console.log(`[TabAI] 已从备份恢复 ${thRestored} 条历史记录`);
     const tabs = await chrome.tabs.query({});
     for (const tab of tabs) {
       if (tab.id != null && tab.url) lastRecordedUrl.set(tab.id, tab.url);
       recordTab(tab, false);
     }
     await backupToStorage();
+    await backupTabHistoryToStorage();
   })();
 
   chrome.tabs.onCreated.addListener(tab => { recordTab(tab, false); });
@@ -49,6 +53,7 @@ async function doPeriodicTasks() {
   }
   saveCacheToStorage().catch(() => {});
   backupToStorage().catch(() => {});
+  backupTabHistoryToStorage().catch(() => {});
   chrome.storage.local.set({ settings }).catch(() => {});
 }
 
@@ -60,12 +65,20 @@ function recordTab(tab: chrome.tabs.Tab, shouldIncrement: boolean) {
 
   lastRecordedUrl.set(tab.id, tab.url);
 
+  const domain = extractDomain(tab.url);
   upsertSite({
-    domain: extractDomain(tab.url),
-    title: tab.title || extractDomain(tab.url),
+    domain,
+    title: tab.title || domain,
     url: tab.url,
     favIconUrl: tab.favIconUrl,
   }, shouldIncrement).catch(() => {});
+
+  recordTabVisit({
+    url: tab.url,
+    title: tab.title || domain,
+    domain,
+    favIconUrl: tab.favIconUrl,
+  }).catch(() => {});
 }
 
 const SETTINGS_KEY = 'settings';
@@ -99,6 +112,12 @@ async function handleMessage(message: { type: string; [key: string]: unknown }) 
       return exportAllData();
     case 'IMPORT_DATA':
       return importDataHandler(message.data);
+    case 'IMPORT_BOOKMARKS':
+      return importBookmarksHandler();
+    case 'GET_TOP_SITES':
+      return getTopSites();
+    case 'GET_RECENT_TABS':
+      return getRecentTabsHandler();
     default:
       return { error: 'Unknown message type' };
   }
@@ -154,4 +173,22 @@ async function importDataHandler(data: unknown) {
   const imported = await importAllData(data);
   await backupToStorage();
   return { imported };
+}
+
+async function importBookmarksHandler() {
+  const result = await importBookmarks();
+  await backupToStorage();
+  return result;
+}
+
+async function getTopSites() {
+  await initPromise;
+  const { db } = await import('../../services/db');
+  return db.sites.orderBy('visitCount').reverse().limit(10).toArray();
+}
+
+async function getRecentTabsHandler() {
+  await initPromise;
+  const { getRecentTabs } = await import('../../services/db');
+  return getRecentTabs(100);
 }

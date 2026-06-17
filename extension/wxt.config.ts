@@ -8,7 +8,7 @@ export default defineConfig({
   manifest: {
     name: 'Tab AI',
     description: 'AI 驱动的标签页管理：自动分类网站、一键清理重复标签页',
-    permissions: ['tabs', 'storage', 'alarms'],
+    permissions: ['tabs', 'storage', 'alarms', 'bookmarks'],
     host_permissions: ['<all_urls>'],
     chrome_url_overrides: {
       newtab: 'newtab.html',

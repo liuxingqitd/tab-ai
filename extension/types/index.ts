@@ -29,3 +29,12 @@ export interface ClassificationResult {
   category: string;
   tags: string[];
 }
+
+export interface TabHistoryEntry {
+  id?: number;
+  url: string;
+  title: string;
+  domain: string;
+  favIconUrl?: string;
+  accessTime: number;
+}

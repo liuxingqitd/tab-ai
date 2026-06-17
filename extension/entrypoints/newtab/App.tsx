@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { SiteRecord, CategoryGroup, Settings } from '../../types';
+import type { SiteRecord, CategoryGroup, Settings, TabHistoryEntry } from '../../types';
 import { DEFAULT_SETTINGS } from '../../types';
 import { CATEGORY_COLORS } from '../../utils/category';
+import { formatTimeAgo } from '../../utils/domain';
 
 const PLACEHOLDER_SVG = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="%23e2e8f0"/></svg>';
 
@@ -28,6 +29,11 @@ export default function App() {
   const [classifyResult, setClassifyResult] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
+  const [importingBookmarks, setImportingBookmarks] = useState(false);
+  const [bookmarkResult, setBookmarkResult] = useState<string | null>(null);
+  const [topSites, setTopSites] = useState<SiteRecord[]>([]);
+  const [viewMode, setViewMode] = useState<'category' | 'recent'>('category');
+  const [recentTabs, setRecentTabs] = useState<TabHistoryEntry[]>([]);
 
   useEffect(() => {
     chrome.runtime.sendMessage({ type: 'GET_SETTINGS' }).then(s => {
@@ -38,7 +44,10 @@ export default function App() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const sitesData = await chrome.runtime.sendMessage({ type: 'GET_SITES_BY_CATEGORY' });
+      const [sitesData, top] = await Promise.all([
+        chrome.runtime.sendMessage({ type: 'GET_SITES_BY_CATEGORY' }),
+        chrome.runtime.sendMessage({ type: 'GET_TOP_SITES' }),
+      ]);
       const sorted = (sitesData || []).sort(
         (a: CategoryGroup, b: CategoryGroup) => {
           if (a.category === '其他') return 1;
@@ -47,13 +56,28 @@ export default function App() {
         }
       );
       setGroups(sorted);
+      setTopSites(top || []);
     } catch {
       setGroups([]);
+      setTopSites([]);
     }
     setLoading(false);
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  const fetchRecentTabs = useCallback(async () => {
+    try {
+      const tabs = await chrome.runtime.sendMessage({ type: 'GET_RECENT_TABS' });
+      setRecentTabs(tabs || []);
+    } catch {
+      setRecentTabs([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === 'recent') fetchRecentTabs();
+  }, [viewMode, fetchRecentTabs]);
 
   const handleClean = async () => {
     setCleaning(true);
@@ -107,6 +131,24 @@ export default function App() {
     }
   };
 
+  const handleImportBookmarks = async () => {
+    setImportingBookmarks(true);
+    setBookmarkResult(null);
+    try {
+      const result = await chrome.runtime.sendMessage({ type: 'IMPORT_BOOKMARKS' });
+      if (result?.error) {
+        setBookmarkResult(`导入失败：${result.error}`);
+      } else {
+        setBookmarkResult(`已从收藏夹导入 ${result.imported} 个网页${result.skipped > 0 ? `（跳过 ${result.skipped} 个）` : ''}`);
+        fetchData();
+      }
+    } catch {
+      setBookmarkResult('导入失败');
+    }
+    setImportingBookmarks(false);
+    setTimeout(() => setBookmarkResult(null), 5000);
+  };
+
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -153,6 +195,15 @@ export default function App() {
     return result;
   })();
 
+  const filteredRecentTabs = (() => {
+    if (!searchQuery) return recentTabs;
+    const q = searchQuery.toLowerCase();
+    return recentTabs.filter(t =>
+      t.domain.toLowerCase().includes(q) ||
+      t.title.toLowerCase().includes(q)
+    );
+  })();
+
   const totalSites = groups.reduce((s, g) => s + g.sites.length, 0);
 
   return (
@@ -187,6 +238,16 @@ export default function App() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                 </svg>
                 {cleaning ? '清理中...' : '一键清理'}
+              </button>
+              <button
+                onClick={handleImportBookmarks}
+                disabled={importingBookmarks}
+                className="px-4 py-2 text-sm font-medium rounded-lg bg-emerald-500 text-white hover:bg-emerald-600 disabled:opacity-50 transition-colors flex items-center gap-1.5"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                </svg>
+                {importingBookmarks ? '导入中...' : '导入收藏夹'}
               </button>
               <button
                 onClick={() => setShowSettings(true)}
@@ -235,25 +296,60 @@ export default function App() {
               {classifyResult}
             </p>
           )}
+          {bookmarkResult && (
+            <p className={`text-sm mt-2 ${bookmarkResult.includes('失败') ? 'text-red-500' : 'text-emerald-600'}`}>
+              {bookmarkResult}
+            </p>
+          )}
+
+          {/* Quick Access - Top 10 */}
+          {!loading && topSites.length > 0 && (
+            <div className="mt-3">
+              <div className="flex items-center gap-4 overflow-x-auto pb-1">
+                {topSites.map(site => (
+                  <a
+                    key={site.domain}
+                    href={site.urls[site.urls.length - 1] || `https://${site.domain}`}
+                    title={`${site.title} · ${site.visitCount} 次访问`}
+                    className="flex flex-col items-center gap-1 flex-shrink-0 w-16 group"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center group-hover:border-blue-300 group-hover:shadow-sm transition-all">
+                      <img
+                        src={getFavicon(site.domain)}
+                        alt=""
+                        className="w-6 h-6 rounded"
+                        onError={e => {
+                          (e.target as HTMLImageElement).src = PLACEHOLDER_SVG;
+                        }}
+                      />
+                    </div>
+                    <span className="text-xs text-slate-500 truncate w-full text-center group-hover:text-slate-700">
+                      {site.title}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Category tabs */}
           <div className="flex items-center gap-1 mt-3 overflow-x-auto pb-1">
             <button
-              onClick={() => setActiveCategory(null)}
+              onClick={() => { setViewMode('category'); setActiveCategory(null); }}
               className={`flex-shrink-0 px-3 py-1.5 text-sm rounded-lg transition-colors whitespace-nowrap ${
-                activeCategory === null
+                viewMode === 'category' && activeCategory === null
                   ? 'bg-blue-600 text-white font-medium'
                   : 'text-slate-600 hover:bg-slate-200'
               }`}
             >
               全部
             </button>
-            {groups.map(g => {
+            {viewMode === 'category' && groups.map(g => {
               const color = getColor(g.category);
               return (
                 <button
                   key={g.category}
-                  onClick={() => setActiveCategory(g.category)}
+                  onClick={() => { setViewMode('category'); setActiveCategory(g.category); }}
                   className={`flex-shrink-0 px-3 py-1.5 text-sm rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 ${
                     activeCategory === g.category
                       ? 'text-white font-medium'
@@ -269,6 +365,19 @@ export default function App() {
                 </button>
               );
             })}
+            <button
+              onClick={() => { setViewMode('recent'); setActiveCategory(null); }}
+              className={`flex-shrink-0 px-3 py-1.5 text-sm rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                viewMode === 'recent'
+                  ? 'bg-emerald-500 text-white font-medium'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              最近访问
+            </button>
           </div>
         </header>
 
@@ -277,6 +386,46 @@ export default function App() {
           <div className="flex items-center justify-center py-20 text-slate-400">
             <div className="animate-pulse">加载中...</div>
           </div>
+        ) : viewMode === 'recent' ? (
+          /* Recent tabs view */
+          filteredRecentTabs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+              <svg className="w-16 h-16 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <p className="text-base">
+                {searchQuery ? '没有匹配的页面' : '还没有最近访问记录'}
+              </p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <div className="divide-y divide-slate-100">
+                {filteredRecentTabs.map(entry => (
+                  <a
+                    key={entry.id}
+                    href={entry.url}
+                    className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors group"
+                  >
+                    <img
+                      src={getFavicon(entry.domain)}
+                      alt=""
+                      className="w-5 h-5 rounded flex-shrink-0"
+                      onError={e => {
+                        (e.target as HTMLImageElement).src = PLACEHOLDER_SVG;
+                      }}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-slate-700 truncate">{entry.title}</p>
+                      <p className="text-xs text-slate-400 truncate">{entry.domain}</p>
+                    </div>
+                    <span className="text-xs text-slate-400 flex-shrink-0">
+                      {formatTimeAgo(entry.accessTime)}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )
         ) : filteredGroups.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <svg className="w-16 h-16 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

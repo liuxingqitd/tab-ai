@@ -17,11 +17,13 @@ export interface CategoryGroup {
 
 export interface Settings {
   aiApiKey: string;
+  aiApiBaseUrl: string;
   aiEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   aiApiKey: '',
+  aiApiBaseUrl: 'https://api.deepseek.com',
   aiEnabled: false,
 };
 

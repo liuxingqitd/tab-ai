@@ -1,6 +1,5 @@
 import type { Settings, ClassificationResult } from '../types';
 
-const BASE_URL = 'https://api.deepseek.com';
 const MODEL = 'deepseek-chat';
 
 const CLASSIFY_SITE_PROMPT = `你是一个网页分类助手。根据网站域名和名称，判断这个网站的分类。
@@ -35,7 +34,8 @@ async function callAI(prompt: string): Promise<string | null> {
   if (!settings.aiEnabled || !settings.aiApiKey) return null;
 
   try {
-    const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
+    const baseUrl = settings.aiApiBaseUrl || 'https://api.deepseek.com';
+    const response = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

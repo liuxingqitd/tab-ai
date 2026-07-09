@@ -511,18 +511,30 @@ export default function App() {
                 </label>
 
                 {settings.aiEnabled && (
-                  <div>
-                    <label className="text-sm text-slate-600 block mb-1">DeepSeek API Key</label>
-                    <input
-                      type="password"
-                      value={settings.aiApiKey}
-                      onChange={e => saveSettings({ aiApiKey: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      placeholder="sk-..."
-                    />
-                    <p className="text-xs text-slate-400 mt-1">
-                      使用 DeepSeek API 自动分类网站，API 地址：api.deepseek.com
-                    </p>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-sm text-slate-600 block mb-1">API Key</label>
+                      <input
+                        type="password"
+                        value={settings.aiApiKey}
+                        onChange={e => saveSettings({ aiApiKey: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        placeholder="sk-..."
+                      />
+                    </div>
+                    <div>
+                      <label className="text-sm text-slate-600 block mb-1">API 地址 (可选，默认 DeepSeek)</label>
+                      <input
+                        type="text"
+                        value={settings.aiApiBaseUrl}
+                        onChange={e => saveSettings({ aiApiBaseUrl: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        placeholder="https://api.deepseek.com"
+                      />
+                      <p className="text-xs text-slate-400 mt-1">
+                        兼容 OpenAI 格式的 API 地址。更换为 Ofox 等聚合 API 后可复用同一套 Key 体系。
+                      </p>
+                    </div>
                   </div>
                 )}
               </section>

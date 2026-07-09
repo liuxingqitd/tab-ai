@@ -1,5 +1,9 @@
 # Tab AI
 
+<p align="center">
+  <img src="screenshots/tabai-screenshot.png" alt="Tab AI 截图" width="800" />
+</p>
+
 AI 驱动的 Chrome 标签页管理器。替代浏览器新标签页，自动整理你的浏览历史并按 AI 分类展示，支持一键清理重复和闲置标签页。
 
 ## 功能
